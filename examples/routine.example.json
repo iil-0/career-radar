@@ -1,0 +1,9 @@
+{
+  "name": "Career Radar V1 example (not installed)",
+  "schedule": "0 9,14,19 * * *",
+  "timezone": "Europe/Istanbul",
+  "catch_up": false,
+  "deliver": "local",
+  "skills": ["career-radar", "job-listing-research", "education-opportunity-research"],
+  "prompt": "Apply the configured operator protocol; verify official sources, dedupe and read back writes before any private notification. Merge additional platform days and comprehensive days into the morning slot; generate a reviewed daily digest in the evening slot. Never apply for the user. Stop if private configuration is missing."
+}

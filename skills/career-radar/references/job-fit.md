@@ -1,0 +1,53 @@
+# Career Radar — Job Fit v1.0
+
+Document revision: **1.0.1**. The wire evidence prefix remains `JOB_FIT v1.0;`.
+
+Use for jobs and internships. Job Fit measures opportunity-to-person fit; ATS estimate measures job-to-CV content alignment for a specific CV version. Neither is an interview probability or an employer ATS result. Don't use the ATS estimate, keyword density, or CV formatting as inputs to Job Fit. Use verified experience, projects, studies and constraints; a capability absent from a particular CV version may still count for Job Fit if independently evidenced. Do not transfer an education Learning Fit score into Job Fit.
+
+This file is the sole authoritative Job Fit v1.0 standard. Skill notes and regression fixtures must conform to it. Agree on the input fixtures and expected field-level results with the other agent **before** generating/rerunning regression outputs. Do not change expected outcomes to fit produced outputs. A synthetic fixture may use `example.invalid` URLs and synthetic IDs for structural tests, never as live verification or a notification source.
+
+## 1. Eligibility gate (before scoring)
+
+Read the employer's current original listing and the user's current profile/constraints. Check each mandatory condition as `met`, `not met`, `unverified` or `not applicable` with evidence: mandatory technical credentials, minimum experience, graduation/degree/enrollment/class limits, other binding criteria, internship/SGK rules, obligatory dates/days and location/attendance. Apply the existing Career Radar protocol exclusions; do not convert preferences into hard rules. Known violation → `not eligible` and no Job Fit score or recommendation. Material unknown hard requirement (on either side) → `unverified`, pending review and no Job Fit number. `eligible` only when applicable hard requirements are verified. An optional or undocumented criterion is not automatically a hard requirement; a genuinely unknown preference/fact affecting soft fit is handled as partial. No requirement mentioned is not proof of eligibility if the requirement is material to the arrangement.
+
+Treat an explicitly mandatory technical condition (e.g. “Kubernetes ile canlı ortamda çalışma deneyimi şarttır”) as a gate. Look for obligation in the specific requirement, not merely a `Requirements` / `Aranan Nitelikler` heading. Typical signals include `şart`, `şarttır`, `zorunlu`, `zorunludur`, `olmazsa olmaz`, `mutlaka`, `required`, `must have` and `mandatory`; this list is illustrative, not a keyword-only classifier. A verified gap is `not met`; missing evidence is `unverified`, not `not met`. A preferred skill (`tercihen`, `tercih sebebi`, `artı`, `preferred`, `nice to have`, `plus`) remains a technical-fit input, never a gate. If a binding condition explicitly permits an alternative (including `or equivalent experience`), test the alternatives as OR, not as automatic exclusion or automatic exemption. Any evidenced accepted alternative → `met`; if no alternative is met and one is still plausible but unverified → `unverified`; every applicable alternative evidenced as not met → `not met`. Do not presume equivalence from related tools or personal judgement. Preserve source wording and the applicable alternative in evidence. Explicitly binding enrollment/degree/graduation, experience minimum, attendance, legal, date/day, internship and SGK requirements remain gates without requiring those literal technical expressions; apply OR to their alternatives too. A confirmed failure takes priority over unknowns on other gates.
+
+When a date or schedule is missing, ask whether it changes the answer to a mandatory condition. If coverage cannot be established (e.g. the user has the required weekly days only from January and employer start timing is unknown), mark the gate `unverified`. If binding requirements are established but there is not enough evidence of general scheduling compatibility, leave `schedule=unknown`; don't award an arbitrary tier. Missing hours/dates alone are not an automatic hard failure.
+
+Keep three distinct legal/location findings: `remote_scope` = whether the role permits working from Türkiye or another user location, `work_authorization` = whether user authorization is required and evidenced for the actual employment jurisdiction, `visa_sponsorship` = employer policy (confirmed / unavailable / unverified / not applicable). Remote does not imply world-wide hiring; sponsorship is not a current permit. Unknown sponsorship alone is not a blocking condition if sponsorship is not needed. For a concrete sponsorship-dependent role, require the relevant work-authorization pathway to be verified; no legal certainty inferred from a vacancy.
+
+## 2. Weighted fit
+
+| Component | Max | What to compare |
+|---|---:|---|
+| Technical fit (`tech`) | 35 | Day-to-day tasks, required/desired stack and depth vs evidenced skills and transferable skills; prioritize important tasks over keyword count. |
+| Career fit (`career`) | 25 | Actual responsibilities and growth path vs current career objectives. Apply the approved priorities; do not rank equally weighted tracks by unsupported assumptions. |
+| Experience and education level (`level`) | 20 | Seniority, responsibility, ramp-up and academic fit beyond the gate. Keep internships, projects, education and professional experience distinct; don't count the same technical skill a second time. |
+| Location and work model (`location`) | 10 | Verified work mode, office location, commute and practical flexibility. Do not re-score country eligibility or immigration findings as soft bonuses/penalties. |
+| Work schedule fit (`schedule`) | 10 | Verified start/end, days/hours, schedule flexibility and school/internship conflicts; use Europe/Istanbul for calendar comparison. Score time fit, not geography. |
+
+Each evidenced component: `0` = incompatible, `0.25` = weak (major gap), `0.50` = mixed, `0.75` = strong (minor gap), `1` = direct match; multiply by its weight. Attach a brief job evidence + user evidence + reason for each rating; if the available evidence cannot support a defensible tier, mark `unknown`, not zero and not a default midpoint. Verified missing skills are evidence of a gap; insufficient evidence is unknown. For a complete score sum unrounded component points and round half up once to an integer. For partials preserve the exact, unrounded known subtotal and the sum of known weights in evidence; do not extrapolate to /100, and don't rank with complete scores. Use `JOB_FIT_PARTIAL known=<points> known_max=<sum of known weights> unknown=<keys>`. Hard gate failure/unknown uses `JOB_FIT_NOT_SCORED` with reason, not a partial ranking.
+
+## 3. ATS estimate (independent of Job Fit)
+
+Only score an `eligible` record with enough original listing text and an identifiable actual CV version. Before computing, classify explicit Must and Nice content items independently of the CV; use fixed weights Must=3 and Nice=1, exclude knockout gates and inferred/implicit items (weight 0), and avoid duplicate entries. Run `integrations/career-radar/ats.py` for arithmetic; if evidence or the calculator is unavailable leave ATS blank. The archived pre-change regression expectations are historical, not current weighting rules. Count each item's weight at most once when its term, standard acronym, or the listing's own TR/EN equivalent appears in the actual CV. Do not count inferred semantic equivalence here; it may be evidenced for Job Fit. Compute `100 × visible weight / total assessed weight` and round half up once to an integer; a zero denominator or inadequate evidence means blank. Record `ats_basis`, `cv_version`, and weighted basis. Never add an unsupported claim to increase visible coverage.
+
+## 4. Existing Matches contract (no new columns)
+
+Every row starts with the exact evidence prefix `JOB_FIT v1.0;`, including partial and not-scored rows. Enforce disclosure permissions for application copy: a profile detail may be used for internal eligibility or fit without permission to share it with an employer; omit non-consented availability and calendar details from the cover letter.
+
+Use the first applicable notification outcome, in order: `withheld: not eligible` → `pending review: eligibility unverified` → `withheld: dedupe incomplete` → `withheld: known item` (known and no verified material change) → `withheld: review required` (e.g. partial fit) → `status changed` (eligible, sufficiently verified material change) → `proposed` (eligible, verified new item and complete Job Fit). ATS is optional for `proposed`. Synthetic `proposed` is an expected field value only, never a dispatch.
+
+| Column | Delivery |
+|---|---|
+| `Opportunity ID` | Blank from the research worker; the coordinator assigns/reuses existing deterministic ID. Identity details live in the handoff, not a new Sheets column. |
+| `Profile ID` | the configured profile ID for this workbook. |
+| `Eligibility` | `eligible`, `not eligible` or `unverified` (with blocking facts in `Matched evidence`); state reason. |
+| `Job fit /100` | Integer 0–100 only if eligible and all five components supported; otherwise blank. |
+| `ATS estimate /100` | Independent integer estimate for an eligible record only when the actual CV version and sufficient listing text were reviewed; otherwise blank (private CV diagnostics may be kept separately). A weighted coverage of verified Must/Nice terms visible in the actual CV is a text-alignment proxy, not a Job Fit calculation. State `ats_basis=base\|tailored`, identifiable CV version/reference, scoring basis and limitations in evidence, not private content. |
+| `Learning fit /100` | Blank for job/staj. |
+| `Matched evidence` | `JOB_FIT v1.0`; gate outcomes; separate `remote_scope=…; work_authorization=…; visa_sponsorship=…`; component breakdown or `JOB_FIT_PARTIAL` / `JOB_FIT_NOT_SCORED`; `ATS` rationale separately. Keep official source link and brief evidence; do not copy whole CV or documents. |
+| `Missing skills` | Verified gaps only; evidence not provided belongs in unknowns, not invented as skill gaps. |
+| `Cover letter draft` | Optional, tailored and evidence-based; no fabricated experience and no automatic sending. |
+| `Evaluated at` | ISO 8601 timestamp with offset using Europe/Istanbul. |
+| `Notification status` | `proposed` only for an eligible, verified, deduplicated candidate with complete Job Fit; unverified gates `pending review: eligibility unverified`; eligible partials `withheld: review required`; confirmed exclusions `withheld: not eligible`. Use separate status for verified changes, and never claim a message was sent without proof. The coordinator decides final status and is the sole writer. |

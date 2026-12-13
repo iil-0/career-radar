@@ -1,0 +1,11 @@
+{
+  "fictional": true,
+  "profile_id": "synthetic-demo",
+  "timezone": "Europe/Istanbul",
+  "career_paths": ["database", "backend", "infrastructure"],
+  "verified_skills": ["SQL", "Linux"],
+  "school_or_employer": "Example Institute (fictional)",
+  "availability": "not stated",
+  "work_authorization": "unverified",
+  "share_personal_schedule_in_application": false
+}
