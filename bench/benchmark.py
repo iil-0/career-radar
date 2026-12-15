@@ -10,7 +10,8 @@ Half of the listings carry a cohort, half do not. Three scenarios are timed:
 
   ingest   plan() on an empty sheet: must produce exactly N new rows
   replay   plan() again on the sheet after writing: must produce 0 new rows
-  sqlite   replay with the SQLite alias store (as the live pipeline runs)
+  sqlite   replay with the SQLite alias store, one transaction per listing
+  batch    replay with the SQLite alias store, one transaction per run (as the CLI runs)
 """
 import argparse
 import os
@@ -54,29 +55,41 @@ def timed(fn):
     return time.perf_counter() - start, result
 
 
-def run(n):
+def run(n, per_listing=True):
     batch = listings(n)
     t_ingest, first = timed(lambda: plan('job-listing-research', batch, {}, []))
     assert len(first['Opportunities']) == n, (n, len(first['Opportunities']))
     sheet = {'Opportunities': [list(OP)] + first['Opportunities'], 'Matches': [list(MATCH)] + first['Matches']}
     t_replay, second = timed(lambda: plan('job-listing-research', batch, sheet, []))
     assert not (second['Opportunities'] or second['Matches']), 'replay created rows'
+    t_sqlite = None
+    if per_listing:
+        with TemporaryDirectory() as tmp, AliasStore(Path(tmp) / 'aliases.sqlite3') as store:
+            t_sqlite, third = timed(lambda: plan('job-listing-research', batch, sheet, [], store))
+        assert not (third['Opportunities'] or third['Matches']), 'sqlite replay created rows'
     with TemporaryDirectory() as tmp, AliasStore(Path(tmp) / 'aliases.sqlite3') as store:
-        t_sqlite, third = timed(lambda: plan('job-listing-research', batch, sheet, [], store))
-    assert not (third['Opportunities'] or third['Matches']), 'sqlite replay created rows'
-    return len(batch), t_ingest, t_replay, t_sqlite
+        def batched():
+            with store.transaction():
+                return plan('job-listing-research', batch, sheet, [], store)
+        t_batch, fourth = timed(batched)
+    assert not (fourth['Opportunities'] or fourth['Matches']), 'batched replay created rows'
+    return len(batch), t_ingest, t_replay, t_sqlite, t_batch
 
 
 def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument('--sizes', type=int, nargs='+', default=[1000, 10000, 100000])
+    p.add_argument('--per-listing-max', type=int, default=10000,
+                   help='largest size that also times one SQLite transaction per listing (slow)')
     args = p.parse_args()
     print(f'Python {platform.python_version()} on {platform.system()} {platform.machine()}\n')
-    print('| unique listings | input rows (with duplicates) | ingest | new rows | replay | new rows on replay | replay + SQLite |')
-    print('|---:|---:|---:|---:|---:|---:|---:|')
+    print('| unique listings | input rows (with duplicates) | ingest | new rows | replay | new rows on replay '
+          '| SQLite, transaction per listing | SQLite, one transaction |')
+    print('|---:|---:|---:|---:|---:|---:|---:|---:|')
     for n in args.sizes:
-        total, ingest, replay, sqlite = run(n)
-        print(f'| {n:,} | {total:,} | {ingest:.2f} s | {n:,} | {replay:.2f} s | 0 | {sqlite:.2f} s |', flush=True)
+        total, ingest, replay, sqlite, batch = run(n, n <= args.per_listing_max)
+        per = f'{sqlite:.2f} s' if sqlite is not None else 'skipped'
+        print(f'| {n:,} | {total:,} | {ingest:.2f} s | {n:,} | {replay:.2f} s | 0 | {per} | {batch:.2f} s |', flush=True)
 
 
 if __name__ == '__main__':

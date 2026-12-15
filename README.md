@@ -1,5 +1,7 @@
 # Career Radar
 
+[![CI](https://github.com/iil-0/career-radar/actions/workflows/ci.yml/badge.svg)](https://github.com/iil-0/career-radar/actions/workflows/ci.yml)
+
 **A data-processing and automation pipeline that turns noisy job and training listings into a clean, de-duplicated, reviewable tracker.**
 
 Job boards repeat the same posting under different URLs, tracking parameters and IDs; postings move between applicant-tracking systems; deadlines are written in mixed formats and time zones. Career Radar takes structured research output, normalizes it, gives every opportunity a stable identity and plans exactly which rows a spreadsheet needs, so that re-running a scan never creates duplicates and nothing is published before it is checked.
@@ -73,24 +75,46 @@ The core is the Python processing engine in the middle. Research sources and too
 ## Tests
 
 ```bash
-python -m unittest discover -v     # 14 tests in tests/; the DPAPI test is skipped outside Windows
+python -m unittest discover -v     # 40 tests; PostgreSQL ones need CAREER_RADAR_TEST_PG_DSN; the DPAPI test is skipped outside Windows
 python scripts/verify_examples.py  # offline acceptance of contracts and scoring arithmetic
 ```
 
-Tests cover URL normalization, the Istanbul deadline boundary, cohort-aware identity, in-batch and replay de-duplication, partial-write recovery (opportunity written but match missing), ID stability when a posting changes URL, scan-log replay, legacy-envelope rejection, write scope limits and the offline demo itself. No test contacts Google, Telegram or job boards.
+CI runs them on Linux and Windows with Python 3.11 and 3.13, plus a PostgreSQL job and a Docker job. Tests cover randomized URL-noise invariance, URL normalization, the Istanbul deadline boundary, cohort-aware identity, in-batch and replay de-duplication, partial-write recovery (opportunity written but match missing), ID stability when a posting changes URL, scan-log replay, legacy-envelope rejection, per-item validation, requisition and listing-ID scope, multi-row collisions, alias-store transactions on SQLite and PostgreSQL, read retries and never-retried writes, write scope limits and the offline demo itself. No test contacts Google, Telegram or job boards.
 
 ## Performance
 
-`python bench/benchmark.py` generates N unique synthetic listings plus N/5 URL-noise duplicates and times three runs: first ingest, a replay against the written sheet, and the replay with the SQLite alias store. Every run is checked: ingest creates exactly N rows, replays create 0.
+`python bench/benchmark.py` generates N unique synthetic listings plus N/5 URL-noise duplicates and times a first ingest, a replay against the written sheet, and replays with the SQLite alias store. Every run is checked: ingest creates exactly N rows, replays create 0.
 
-| unique listings | ingest before | ingest after | replay before | replay after | replay + SQLite (after) |
-|---:|---:|---:|---:|---:|---:|
-| 1,000 | 0.12 s | 0.05 s | 0.06 s | 0.05 s | 0.87 s |
-| 10,000 | 8.57 s | 0.62 s | 2.49 s | 0.70 s | 7.93 s |
-| 20,000 | 27.49 s | 1.08 s | 8.70 s | 1.39 s | 16.70 s |
-| 100,000 | not run (quadratic) | 6.29 s | not run | 7.33 s | 93.20 s |
+| unique listings | ingest | replay | SQLite, transaction per listing | SQLite, one transaction per run |
+|---:|---:|---:|---:|---:|
+| 1,000 | 0.05 s | 0.06 s | 1.34 s | 0.12 s |
+| 10,000 | 0.54 s | 0.57 s | 10.75 s | 1.24 s |
+| 100,000 | 7.10 s | 7.28 s | 114.59 s | 13.70 s |
 
-Python 3.13, Linux x86_64. Profiling showed two quadratic spots in `plan()`: the "known edition without cohort" check scanned every alias in the index for each listing, and `set - dict.keys()` iterated over every existing row. Both are now constant-time lookups per alias, with a new regression test proving the review decisions are unchanged. The SQLite path is now linear but slower (about 0.9 ms per listing) because each alias binding is its own `BEGIN IMMEDIATE` transaction; batching it is on the [roadmap](ROADMAP.md).
+Python 3.13, Linux x86_64. Two optimizations, both measured:
+
+1. **Quadratic scans removed from `plan()`.** Profiling showed that the "known edition without cohort" check scanned every alias for each listing and `set - dict.keys()` iterated over every existing row. Both became per-alias lookups. 10k listings: 8.57 s → 0.54 s; 20k: 27.5 s → 1.1 s; 100k was impractical before.
+2. **One SQLite transaction per run.** Each binding used to be its own `BEGIN IMMEDIATE` commit; the CLI now wraps a run in one transaction (8 to 9 times faster). The no-rebind check still sees every earlier binding, and a crash leaves the store unchanged because planning is idempotent. Lookups use the primary-key index (asserted with `EXPLAIN QUERY PLAN` in the tests).
+
+## Reliability and observability
+
+- **Per-item validation:** a listing with missing required fields goes to the review queue; the rest of the batch is still planned.
+- **Retries:** Sheets reads retry 429, 5xx and network failures with capped exponential backoff and honour `Retry-After`. Writes are never retried automatically: a timed-out append may already have written the row, so it is reconciled by read-back first.
+- **Structured logs:** one JSON object per line on stderr (`plan.start`, `plan.done`, `sheets.request`) with counts, attempts, status codes and durations, never cell values or credentials. `CAREER_RADAR_LOG_LEVEL=WARNING` keeps only failures.
+
+```json
+{"ts":"2026-12-15T21:31:24.643+00:00","level":"info","event":"plan.done","run_id":"RUN-DEMO-DAY1","duration_ms":2.0,"opportunities":2,"matches":2,"scan_logs":1,"review":2}
+```
+
+## PostgreSQL and Docker
+
+The alias store has two implementations behind one interface and one shared contract test: SQLite (default, local file) and PostgreSQL (`career_radar/pg_store.py`, selected by `CAREER_RADAR_ALIAS_DSN`). In PostgreSQL the primary key enforces the no-rebind rule and an advisory lock serializes writers.
+
+```bash
+docker compose run --rm demo        # offline demo
+docker compose run --rm tests       # all tests, PostgreSQL store included
+docker compose run --rm benchmark   # 1k / 10k / 100k benchmark
+```
 
 ## Verified / not yet verified
 
@@ -107,6 +131,8 @@ Python 3.13, Linux x86_64. Profiling showed two quadratic spots in `plan()`: the
 ```text
 career_radar/
   radar_data.py        processing engine: normalization, identity, aliases, planning
+  pg_store.py          optional PostgreSQL alias store
+  logs.py              structured JSON logging
   ats.py               weighted ATS estimate
   career_sheets.py     scoped Google Sheets client with read-back verification
   telegram_delivery.py one-message private delivery with delivery-key receipts
@@ -129,7 +155,7 @@ Limits: public-source coverage is partial (logins, throttling and dynamic pages 
 
 ## Roadmap
 
-See [ROADMAP.md](ROADMAP.md): per-item validation, CI on Linux and Windows, structured logging, controlled retries, SQLite batching, then PostgreSQL and Docker.
+See [ROADMAP.md](ROADMAP.md). Open items: an anonymized real-usage demo and an optional FastAPI endpoint.
 
 ## License
 

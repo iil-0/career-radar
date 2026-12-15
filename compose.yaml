@@ -1,0 +1,32 @@
+# docker compose run --rm demo        offline demo
+# docker compose run --rm tests       all tests, PostgreSQL store included
+# docker compose run --rm benchmark   1k / 10k / 100k benchmark
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: radar
+      POSTGRES_PASSWORD: radar-local-only
+      POSTGRES_DB: career_radar
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U radar -d career_radar"]
+      interval: 2s
+      timeout: 3s
+      retries: 20
+
+  demo:
+    build: .
+    command: python demo/run_demo.py
+
+  tests:
+    build: .
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      CAREER_RADAR_TEST_PG_DSN: postgresql://radar:radar-local-only@postgres:5432/career_radar
+    command: python -m unittest discover -v
+
+  benchmark:
+    build: .
+    command: python bench/benchmark.py

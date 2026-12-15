@@ -1,5 +1,6 @@
 """Read-only Career Radar ingestion planner. Never writes to Sheets."""
 import argparse
+from contextlib import contextmanager
 import os
 from dataclasses import dataclass
 from datetime import date, datetime
@@ -101,35 +102,68 @@ class Index:
 
 
 class AliasStore:
-    """Durable local bindings to existing Sheets IDs; never reassign an alias."""
+    """Durable local bindings to existing Sheets IDs; never reassign an alias.
+
+    By default every remember() is its own BEGIN IMMEDIATE transaction. Inside
+    `with store.transaction():` all bindings of a run share one transaction:
+    the no-rebind check still sees every earlier binding, and a crash simply
+    leaves the store as it was before the run (planning is idempotent).
+    """
     def __init__(self, path):
         self.path = path
+        self._batch = False
 
     def __enter__(self):
-        self.db = sqlite3.connect(self.path, timeout=10)
+        self.db = sqlite3.connect(self.path, timeout=10, isolation_level=None)
         self.db.execute('CREATE TABLE IF NOT EXISTS aliases (alias TEXT PRIMARY KEY, opportunity_id TEXT NOT NULL)')
         return self
 
     def __exit__(self, *exc):
         self.db.close()
 
+    @contextmanager
+    def transaction(self):
+        self.db.execute('BEGIN IMMEDIATE')
+        self._batch = True
+        try:
+            yield self
+        except BaseException:
+            self.db.execute('ROLLBACK')
+            raise
+        else:
+            self.db.execute('COMMIT')
+        finally:
+            self._batch = False
+
     @staticmethod
     def _key(alias):
         return json.dumps(alias,ensure_ascii=False,separators=(',',':'))
 
     def find(self, aliases):
-        return {row[0] for alias in aliases for row in self.db.execute(
-            'SELECT opportunity_id FROM aliases WHERE alias=?',(self._key(alias),))}
+        keys = [self._key(alias) for alias in aliases]
+        if not keys: return set()
+        # One indexed lookup (primary key) for all aliases of an identity.
+        return {row[0] for row in self.db.execute(
+            'SELECT DISTINCT opportunity_id FROM aliases WHERE alias IN (%s)' % ','.join('?'*len(keys)), keys)}
+
+    def _bind(self, aliases, key):
+        if self.find(aliases)-{key}:
+            return False
+        self.db.executemany('INSERT OR IGNORE INTO aliases VALUES (?,?)',
+                            ((self._key(alias),key) for alias in aliases))
+        return True
 
     def remember(self, aliases, key):
         aliases = tuple(aliases)
-        with self.db:
-            self.db.execute('BEGIN IMMEDIATE')
-            if self.find(aliases)-{key}:
-                return False
-            self.db.executemany('INSERT OR IGNORE INTO aliases VALUES (?,?)',
-                                ((self._key(alias),key) for alias in aliases))
-        return True
+        if self._batch:
+            return self._bind(aliases, key)
+        self.db.execute('BEGIN IMMEDIATE')
+        try:
+            bound = self._bind(aliases, key)
+        except BaseException:
+            self.db.execute('ROLLBACK'); raise
+        self.db.execute('COMMIT')
+        return bound
 
 
 def rowmap(rows, required=()):
@@ -312,7 +346,8 @@ def main():
             result=plan(a.source,handoff,load(a.snapshot),load(a.known))
         else:
             snapshot=live_snapshot()
-            with AliasStore(Path(__file__).resolve().parents[1] / 'opportunity_aliases.sqlite3') as store:
+            from .pg_store import open_store
+            with open_store(Path(__file__).resolve().parents[1] / 'opportunity_aliases.sqlite3') as store, store.transaction():
                 result=plan(a.source,handoff,snapshot,load(a.known),store)
     logs.event('plan.done',run_id=run_id,duration_ms=t.ms,**summary(result))
     print(json.dumps(result,ensure_ascii=True,allow_nan=False,indent=2))

@@ -36,19 +36,19 @@ flowchart TD
 |---|---|---|---|---|
 | 2.1 | Benchmark de-duplication on 1k / 10k / 100k synthetic listings | Performance testing | ✅ | `bench/` script and a results table in the README (time, new rows on replay = 0) |
 | 2.2 | Fix quadratic scans in `plan()` | Algorithms, profiling | ✅ | Edition index and per-alias membership tests; 10k ingest 8.57 s → 0.62 s, 100k ingest 6.29 s; before/after in README |
-| 2.3 | Per-item validation | Data integrity | ⬜ | One listing without `canonical_url` goes to Review; the rest of the batch is still planned (today the whole batch is rejected) |
-| 2.4 | Advanced duplicate-detection tests | Data integrity | ⬜ | Tests for language variants, cohort editions, requisition reuse, alias conflicts and property-based URL normalization |
-| 2.5 | GitHub Actions CI | CI/CD | ⬜ | Tests, offline demo and example verification run on Linux and Windows for every push; badge in README |
-| 2.6 | Structured logging | Observability | ⬜ | JSON log lines per run with run ID, counts (input, new, replayed, review) and durations |
-| 2.7 | API error scenarios and controlled retry | Reliability | ⬜ | Read calls retry with backoff on 429/5xx; writes never auto-retry and ambiguous results are reconciled by read-back; tests with a fake transport |
-| 2.8 | SQLite query and transaction review | Database basics | ⬜ | Replay with the alias store takes 93 s for 100k (one transaction per listing); batch lookups and bindings without weakening the no-rebind guarantee; measured effect |
+| 2.3 | Per-item validation | Data integrity | ✅ | One listing without `canonical_url` goes to Review; the rest of the batch is still planned (today the whole batch is rejected) |
+| 2.4 | Advanced duplicate-detection tests | Data integrity | ✅ | Tests for language variants, cohort editions, requisition reuse, alias conflicts and property-based URL normalization |
+| 2.5 | GitHub Actions CI | CI/CD | ✅ | Tests, offline demo and example verification run on Linux and Windows for every push; badge in README |
+| 2.6 | Structured logging | Observability | ✅ | JSON log lines per run with run ID, counts (input, new, replayed, review) and durations |
+| 2.7 | API error scenarios and controlled retry | Reliability | ✅ | Read calls retry with backoff on 429/5xx; writes never auto-retry and ambiguous results are reconciled by read-back; tests with a fake transport |
+| 2.8 | SQLite query and transaction review | Database basics | ✅ | One transaction per run and one indexed lookup per identity: 100k replay 114.6 s → 13.7 s; no-rebind guarantee kept |
 
 ## Priority 3 — Infrastructure
 
 | # | Item | Skill learned | Status | Done when |
 |---|---|---|---|---|
-| 3.1 | PostgreSQL identity store | Database engineering | ⬜ | Same `AliasStore` interface backed by PostgreSQL with a unique constraint; tests run against both |
-| 3.2 | Docker | Infrastructure | ⬜ | `docker compose up` runs the demo and tests without local Python setup |
+| 3.1 | PostgreSQL identity store | Database engineering | ✅ | Same `AliasStore` interface backed by PostgreSQL with a unique constraint; tests run against both |
+| 3.2 | Docker | Infrastructure | ✅ | `docker compose run --rm demo` and `docker compose run --rm tests` work without local Python setup |
 
 ## Optional / later
 
@@ -59,6 +59,6 @@ flowchart TD
 
 ## Suggested order
 
-1.4 → 2.3 → 2.5 → 2.4 → 2.6 → 2.7 → 2.8 → 3.x
+1.4 (needs a real scan output to anonymize) → 4.1 (optional)
 
 2.1 and 2.2 are done; rerun `python bench/benchmark.py` after every engine change.
