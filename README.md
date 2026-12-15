@@ -153,10 +153,6 @@ The Telegram helper requires a dedicated private bot and an exact private chat. 
 
 Limits: public-source coverage is partial (logins, throttling and dynamic pages can block verification); no automatic applications; one writer per workbook; a local scheduler runs only while its computer is on. See [Architecture](docs/ARCHITECTURE.md), [data contracts](docs/contracts.md), [scoring policy](skills/career-radar/references/job-fit.md), [learning rubric](skills/education-opportunity-research/references/scoring.md) and [notices](docs/THIRD_PARTY_NOTICES.md).
 
-## Roadmap
-
-See [ROADMAP.md](ROADMAP.md). Open items: an anonymized real-usage demo and an optional FastAPI endpoint.
-
 ## License
 
 MIT, see [LICENSE](LICENSE). Adapted skills keep their upstream notices; see [third-party notices](docs/THIRD_PARTY_NOTICES.md).
