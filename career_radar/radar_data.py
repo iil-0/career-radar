@@ -1,5 +1,6 @@
 """Read-only Career Radar ingestion planner. Never writes to Sheets."""
 import argparse
+from contextlib import contextmanager
 import os
 from dataclasses import dataclass
 from datetime import date, datetime
@@ -86,43 +87,83 @@ def identity(provider,url,source=None,requisition=None,cohort=None):
 
 
 class Index:
-    def __init__(self): self.keys = {}
+    def __init__(self):
+        self.keys = {}
+        self.editions = set()  # aliases without cohort that have at least one known cohort
     def add(self, item, value):
-        for alias in item.aliases(): self.keys.setdefault(alias,set()).add(value)
+        for alias in item.aliases():
+            self.keys.setdefault(alias,set()).add(value)
+            if alias[-1]: self.editions.add(alias[:-1])
     def find(self, item):
         return {value for alias in item.aliases() for value in self.keys.get(alias,())}
+    def has_edition(self, item):
+        """True if any alias of item is known with a non-empty cohort (O(aliases), not O(index))."""
+        return any(alias[:-1] in self.editions for alias in item.aliases())
 
 
 class AliasStore:
-    """Durable local bindings to existing Sheets IDs; never reassign an alias."""
+    """Durable local bindings to existing Sheets IDs; never reassign an alias.
+
+    By default every remember() is its own BEGIN IMMEDIATE transaction. Inside
+    `with store.transaction():` all bindings of a run share one transaction:
+    the no-rebind check still sees every earlier binding, and a crash simply
+    leaves the store as it was before the run (planning is idempotent).
+    """
     def __init__(self, path):
         self.path = path
+        self._batch = False
 
     def __enter__(self):
-        self.db = sqlite3.connect(self.path, timeout=10)
+        self.db = sqlite3.connect(self.path, timeout=10, isolation_level=None)
         self.db.execute('CREATE TABLE IF NOT EXISTS aliases (alias TEXT PRIMARY KEY, opportunity_id TEXT NOT NULL)')
         return self
 
     def __exit__(self, *exc):
         self.db.close()
 
+    @contextmanager
+    def transaction(self):
+        self.db.execute('BEGIN IMMEDIATE')
+        self._batch = True
+        try:
+            yield self
+        except BaseException:
+            self.db.execute('ROLLBACK')
+            raise
+        else:
+            self.db.execute('COMMIT')
+        finally:
+            self._batch = False
+
     @staticmethod
     def _key(alias):
         return json.dumps(alias,ensure_ascii=False,separators=(',',':'))
 
     def find(self, aliases):
-        return {row[0] for alias in aliases for row in self.db.execute(
-            'SELECT opportunity_id FROM aliases WHERE alias=?',(self._key(alias),))}
+        keys = [self._key(alias) for alias in aliases]
+        if not keys: return set()
+        # One indexed lookup (primary key) for all aliases of an identity.
+        return {row[0] for row in self.db.execute(
+            'SELECT DISTINCT opportunity_id FROM aliases WHERE alias IN (%s)' % ','.join('?'*len(keys)), keys)}
+
+    def _bind(self, aliases, key):
+        if self.find(aliases)-{key}:
+            return False
+        self.db.executemany('INSERT OR IGNORE INTO aliases VALUES (?,?)',
+                            ((self._key(alias),key) for alias in aliases))
+        return True
 
     def remember(self, aliases, key):
         aliases = tuple(aliases)
-        with self.db:
-            self.db.execute('BEGIN IMMEDIATE')
-            if self.find(aliases)-{key}:
-                return False
-            self.db.executemany('INSERT OR IGNORE INTO aliases VALUES (?,?)',
-                                ((self._key(alias),key) for alias in aliases))
-        return True
+        if self._batch:
+            return self._bind(aliases, key)
+        self.db.execute('BEGIN IMMEDIATE')
+        try:
+            bound = self._bind(aliases, key)
+        except BaseException:
+            self.db.execute('ROLLBACK'); raise
+        self.db.execute('COMMIT')
+        return bound
 
 
 def rowmap(rows, required=()):
@@ -140,16 +181,30 @@ def payload_items(source,payload):
         return payload['items']
     if source != 'job-listing-research': raise ValueError('Unknown handoff source')
     # Structured job blocks mapped to a JSON array; never guess fields from prose.
-    return [{'identity':{'canonical_url':j['canonical_url'],'source_id':j.get('listing_id'),
-                         'provider_ref':j.get('employer_req_no'),'cohort':j.get('cohort')},
-             'dedupe':j.get('dedupe'),'opportunity':{
-                 'Type':j['category'],'Provider / Company':j['employer'],'Title':j['title'],
-                 'Country / City':j.get('location',''),'Remote country scope':j.get('remote_scope',''),
-                 'Visa sponsorship':j.get('visa_sponsorship',''),'Experience':j.get('experience_required',''),
-                 'Status':j['status'],'Deadline':j.get('deadline',''),'Verified at':j.get('checked_at',''),
-                 'Evidence / notes':'; '.join(filter(None,[j.get('evidence',''),j.get('notes','')])),
-                 'Found by':'job-listing-research'},
-             'match':{'Eligibility':j.get('eligibility','unverified')}} for j in payload]
+    # Each block is converted on its own so one malformed listing cannot reject the batch.
+    if not isinstance(payload, list): raise ValueError('Job handoff must be a JSON array of listings')
+    return [_job_item(j) for j in payload]
+
+
+REQUIRED_JOB_FIELDS = ('canonical_url', 'category', 'employer', 'title', 'status')
+
+
+def _job_item(j):
+    if not isinstance(j, dict):
+        return {'invalid': 'listing is not a JSON object'}
+    missing = [k for k in REQUIRED_JOB_FIELDS if not j.get(k)]
+    if missing:
+        return {'invalid': 'missing required field(s): ' + ', '.join(missing), 'title': j.get('title')}
+    return {'identity':{'canonical_url':j['canonical_url'],'source_id':j.get('listing_id'),
+                        'provider_ref':j.get('employer_req_no'),'cohort':j.get('cohort')},
+            'dedupe':j.get('dedupe'),'opportunity':{
+                'Type':j['category'],'Provider / Company':j['employer'],'Title':j['title'],
+                'Country / City':j.get('location',''),'Remote country scope':j.get('remote_scope',''),
+                'Visa sponsorship':j.get('visa_sponsorship',''),'Experience':j.get('experience_required',''),
+                'Status':j['status'],'Deadline':j.get('deadline',''),'Verified at':j.get('checked_at',''),
+                'Evidence / notes':'; '.join(filter(None,[j.get('evidence',''),j.get('notes','')])),
+                'Found by':'job-listing-research'},
+            'match':{'Eligibility':j.get('eligibility','unverified')}}
 
 
 def score(x):
@@ -195,6 +250,8 @@ def plan(source,payload,snapshot,known,alias_store=None):
     except (ValueError,KeyError,TypeError) as exc:
         out['Review'].append({'reason':str(exc)}); return out
     for item in items:
+        if isinstance(item, dict) and 'invalid' in item:
+            out['Review'].append({'title':item.get('title'),'reason':item['invalid']}); continue
         try:
             op=dict(item['opportunity']); mt=dict(item.get('match') or {}); b=item['identity']
             if mt.get('Profile ID') not in (None,'',PROFILE_ID): raise ValueError('Wrong profile')
@@ -212,12 +269,12 @@ def plan(source,payload,snapshot,known,alias_store=None):
             if idx.find(no_cohort) or (alias_store is not None and alias_store.find(no_cohort.aliases())):
                 reasons.add('possible existing edition without cohort; verify before assigning an ID')
         elif not ident.cohort and not aliases:
-            bare={a[:-1] for a in ident.aliases()}
-            if any(a[:-1] in bare and a[-1] for a in idx.keys):
+            if idx.has_edition(ident):
                 reasons.add('candidate has no cohort but a known edition exists; verify before assigning an ID')
         if ident.source in historical_ids or ident.requisition in historical_ids: reasons.add('historical external ID (manual reconciliation)')
-        old_ids=(aliases & existing.keys()) | ({ident.id} if ident.id in existing else set())
-        reasons.update(aliases-existing.keys())
+        # Membership tests per alias: `set - dict.keys()` would iterate over every existing row.
+        old_ids={a for a in aliases if a in existing} | ({ident.id} if ident.id in existing else set())
+        reasons.update(a for a in aliases if a not in existing)
         if len(old_ids)>1: reasons.add('identity collides with multiple existing rows')
         if (alias_store is not None and not reasons and len(old_ids)==1 and old_ids <= live_ids
                 and item.get('dedupe') in ('new','in_history','in_applications','previously_reported','ongoing','status_changed')):
@@ -260,24 +317,39 @@ def plan(source,payload,snapshot,known,alias_store=None):
 
 
 def live_snapshot():
-    from career_sheets import RadarSheets, transport
+    from .career_sheets import RadarSheets, transport
     radar=RadarSheets(transport())
     return {tab:radar.read(tab,'A1:'+last) for tab,last in RANGES.items()}
 
 
+def summary(result):
+    return {'opportunities': len(result['Opportunities']), 'matches': len(result['Matches']),
+            'scan_logs': len(result['Scan Logs']), 'review': len(result['Review'])}
+
+
 def main():
+    from . import logs
+    logs.configure()
     p=argparse.ArgumentParser(description=__doc__)
     p.add_argument('source',choices=['job-listing-research','education-opportunity-research'])
     p.add_argument('handoff',type=Path); p.add_argument('known',type=Path,help='Current reviewed known-status index (JSON)')
     p.add_argument('--snapshot',type=Path,help='Optional offline fixture; default is live Sheets read')
     a=p.parse_args()
     def load(path): return json.loads(path.read_text(encoding='utf-8-sig'))
-    if a.snapshot:
-        result=plan(a.source,load(a.handoff),load(a.snapshot),load(a.known))
-    else:
-        snapshot=live_snapshot()
-        with AliasStore(Path(__file__).resolve().with_name('opportunity_aliases.sqlite3')) as store:
-            result=plan(a.source,load(a.handoff),snapshot,load(a.known),store)
+    handoff=load(a.handoff)
+    run_id=handoff.get('run_id') if isinstance(handoff,dict) else None
+    items=handoff.get('items',[]) if isinstance(handoff,dict) else handoff
+    logs.event('plan.start',source=a.source,run_id=run_id,input_items=len(items) if isinstance(items,list) else None,
+               snapshot='offline' if a.snapshot else 'live')
+    with logs.timer() as t:
+        if a.snapshot:
+            result=plan(a.source,handoff,load(a.snapshot),load(a.known))
+        else:
+            snapshot=live_snapshot()
+            from .pg_store import open_store
+            with open_store(Path(__file__).resolve().parents[1] / 'opportunity_aliases.sqlite3') as store, store.transaction():
+                result=plan(a.source,handoff,snapshot,load(a.known),store)
+    logs.event('plan.done',run_id=run_id,duration_ms=t.ms,**summary(result))
     print(json.dumps(result,ensure_ascii=True,allow_nan=False,indent=2))
 
 if __name__=='__main__': main()

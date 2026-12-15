@@ -1,0 +1,11 @@
+{
+  "profile_id": "synthetic-demo",
+  "items": [
+    {"title": "Junior Data Engineer", "employer": "Northwind Analytics (fictional)", "category": "job",
+     "canonical_url": "https://careers.example.org/jobs/data-eng-17?utm_campaign=winter", "employer_req_no": "REQ-2027-017",
+     "status": "open", "eligibility": "eligible", "deadline": "2027-01-31", "dedupe": "new"},
+    {"title": "Database Operations Intern", "employer": "Contoso Cloud (fictional)", "category": "internship",
+     "canonical_url": "https://jobs.example.net/listing/4410", "listing_id": "4410", "status": "apply now",
+     "eligibility": "unverified", "dedupe": "new"}
+  ]
+}

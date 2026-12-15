@@ -1,6 +1,6 @@
 from datetime import datetime, timezone
 import unittest
-from radar_data import canonical_url, days_left, identity, Index, plan, OP, MATCH, ISTANBUL
+from career_radar.radar_data import canonical_url, days_left, identity, Index, plan, OP, MATCH, ISTANBUL
 
 URL = 'https://example.org/jobs/17'
 JOB = {'title':'Backend Engineer', 'employer':'Example', 'category':'job', 'listing_id':'17', 'employer_req_no':'REQ-17', 'canonical_url':URL, 'status':'open', 'eligibility':'eligible', 'deadline':'2027-01-31', 'dedupe':'new'}
@@ -50,7 +50,7 @@ class TestData(unittest.TestCase):
     def test_new_identity_details_keep_existing_id_across_invocations(self):
         from pathlib import Path
         from tempfile import TemporaryDirectory
-        from radar_data import AliasStore
+        from career_radar.radar_data import AliasStore
         original = JOB | {'listing_id':None, 'employer_req_no':None}
         seeded=plan('job-listing-research',[original],{},[])
         old=seeded['Opportunities'][0][0]
@@ -92,5 +92,29 @@ class TestData(unittest.TestCase):
         a=plan('education-opportunity-research',old,{},[])
         self.assertEqual(a['Opportunities'],[])
         self.assertTrue(a['Review'])
+
+    def test_cohort_editions_are_not_merged_silently(self):
+        edition=JOB | {'cohort':'2027'}
+        seeded=plan('job-listing-research',[edition],{},[])
+        snap={'Opportunities':[list(OP)]+seeded['Opportunities']}
+        bare=plan('job-listing-research',[JOB],snap,[])
+        self.assertEqual(bare['Opportunities'],[])
+        self.assertIn('candidate has no cohort but a known edition exists; verify before assigning an ID',bare['Review'][0]['reason'])
+        seeded=plan('job-listing-research',[JOB],{},[])
+        snap={'Opportunities':[list(OP)]+seeded['Opportunities']}
+        dated=plan('job-listing-research',[edition],snap,[])
+        self.assertEqual(dated['Opportunities'],[])
+        self.assertIn('possible existing edition without cohort; verify before assigning an ID',dated['Review'][0]['reason'])
+        other=plan('job-listing-research',[JOB | {'canonical_url':'https://example.org/jobs/18','listing_id':'18','employer_req_no':'REQ-18'}],snap,[])
+        self.assertEqual(len(other['Opportunities']),1)
+
+    def test_one_malformed_listing_does_not_reject_the_batch(self):
+        broken={k:v for k,v in JOB.items() if k!='canonical_url'} | {'title':'Broken listing'}
+        other=JOB | {'canonical_url':'https://example.org/jobs/18','listing_id':'18','employer_req_no':'REQ-18','title':'Data Engineer'}
+        a=plan('job-listing-research',[JOB,broken,'not an object',other],{},[])
+        self.assertEqual([r[3] for r in a['Opportunities']],['Backend Engineer','Data Engineer'])
+        self.assertEqual(a['Review'][0],{'title':'Broken listing','reason':'missing required field(s): canonical_url'})
+        self.assertEqual(a['Review'][1]['reason'],'listing is not a JSON object')
+        self.assertTrue(plan('job-listing-research',{'profile_id':'synthetic-demo','items':'oops'},{},[])['Review'])
 
 if __name__=='__main__': unittest.main()

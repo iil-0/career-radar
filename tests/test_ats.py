@@ -1,5 +1,5 @@
 import unittest
-from ats import estimate
+from career_radar.ats import estimate
 
 class ATS(unittest.TestCase):
     def test_s1_s4_s5_and_gates(self):

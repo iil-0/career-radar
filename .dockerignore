@@ -1,0 +1,9 @@
+.git
+.github
+**/__pycache__
+*.sqlite*
+.env
+.env.*
+private/
+local/
+receipts/

@@ -1,7 +1,8 @@
+import sys
 import unittest
 from uuid import uuid4
 
-from career_sheets import (
+from career_radar.career_sheets import (
     BOOK_ID, HEADERS, RadarSheets, ScopeError, protect, unprotect,
 )
 
@@ -52,6 +53,7 @@ class CareerSheetsTests(unittest.TestCase):
             radar.update_test(2, 'INTEGRATION_TEST-' + uuid4().hex)
         self.assertTrue(all(method == 'GET' for method, _, _ in transport.requests))
 
+    @unittest.skipUnless(sys.platform == 'win32', 'Windows DPAPI is only available on Windows')
     def test_dpapi_roundtrip(self):
         value = b'test-only\x00nonce'
         encrypted = protect(value)

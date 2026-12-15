@@ -10,6 +10,10 @@ import re
 import sys
 from urllib.parse import quote
 from uuid import uuid4
+import logging
+import time
+
+from . import logs
 
 BOOK_ID = os.environ.get('CAREER_RADAR_SHEET_ID', '')
 SCOPE = 'https://www.googleapis.com/auth/spreadsheets'
@@ -27,7 +31,14 @@ class ScopeError(Exception):
 
 
 class ApiError(Exception):
-    pass
+    """status is the HTTP status, or None when no response arrived (network error, timeout)."""
+    def __init__(self, message, status=None, retry_after=None):
+        super().__init__(message)
+        self.status = status
+        self.retry_after = retry_after
+
+
+TRANSIENT = frozenset({None, 429, 500, 502, 503, 504})
 
 
 class Blob(ctypes.Structure):
@@ -98,19 +109,65 @@ def transport():
     # No automatic replay on auth errors, no redirects. One write request per call.
     session = AuthorizedSession(creds, refresh_status_codes=(), max_refresh_attempts=0, refresh_timeout=12)
 
+    import requests
+
     def request(method, suffix, params, body):
-        with session.request(method, 'https://sheets.googleapis.com/v4/spreadsheets' + suffix,
-                             params=params, json=body, timeout=15, allow_redirects=False) as res:
+        try:
+            res = session.request(method, 'https://sheets.googleapis.com/v4/spreadsheets' + suffix,
+                                  params=params, json=body, timeout=15, allow_redirects=False)
+        except requests.RequestException as exc:
+            raise ApiError(f'Sheets API {method}: no response ({type(exc).__name__}).') from None
+        with res:
             if res.status_code != 200:
-                raise ApiError(f'Sheets API {method}: HTTP {res.status_code}; no automatic write retry.')
+                raise ApiError(f'Sheets API {method}: HTTP {res.status_code}.', res.status_code,
+                               _retry_after(res.headers.get('Retry-After')))
             return res.json()
 
     return request
 
 
+def _retry_after(value):
+    try:
+        return max(0.0, float(value))
+    except (TypeError, ValueError):
+        return None
+
+
 class RadarSheets:
-    def __init__(self, request):
+    """Reads retry transient failures with capped exponential backoff.
+
+    Writes are never retried automatically: a timeout after an append may still
+    have written the row, so the caller must reconcile by read-back first.
+    """
+    def __init__(self, request, *, sleep=time.sleep, max_attempts=3, base_delay=1.0, max_delay=30.0):
         self.request = request
+        self.sleep = sleep
+        self.max_attempts = max_attempts
+        self.base_delay = base_delay
+        self.max_delay = max_delay
+
+    def _send(self, method, tab, suffix, params, body):
+        attempts = self.max_attempts if method == 'GET' else 1
+        for attempt in range(1, attempts + 1):
+            with logs.timer() as t:
+                try:
+                    result = self.request(method, suffix, params, body)
+                except ApiError as exc:
+                    error = exc
+                else:
+                    error = None
+            if error is None:
+                logs.event('sheets.request', method=method, tab=tab, attempt=attempt, status=200, duration_ms=t.ms)
+                return result
+            retry = method == 'GET' and error.status in TRANSIENT and attempt < attempts
+            logs.event('sheets.request', logging.WARNING, method=method, tab=tab, attempt=attempt,
+                       status=error.status, duration_ms=t.ms, retry=retry,
+                       action=None if method == 'GET' else 'no automatic retry; reconcile by read-back')
+            if not retry:
+                raise error
+            delay = min(self.max_delay, error.retry_after if error.retry_after is not None
+                        else self.base_delay * 2 ** (attempt - 1))
+            self.sleep(delay)
 
     def _call(self, method, tab, cells, *, params=None, body=None, append=False):
         if tab not in READ_TABS or not A1.fullmatch(cells):
@@ -118,7 +175,7 @@ class RadarSheets:
         a1 = f"'{tab}'!{cells}"
         # A1 ! and quotes are safe for the fixed, allowlisted tab names only.
         suffix = '/' + BOOK_ID + '/values/' + quote(a1, safe="'!: ").replace(' ', '%20')
-        return self.request(method, suffix + (':append' if append else ''), params or {}, body)
+        return self._send(method, tab, suffix + (':append' if append else ''), params or {}, body)
 
     def read(self, tab, cells):
         return self._call('GET', tab, cells, params={'valueRenderOption': 'UNFORMATTED_VALUE'}).get('values', [])
@@ -187,6 +244,7 @@ def main():
     update.add_argument('run_id')
     sub.add_parser('integration-test')
     args = p.parse_args()
+    logs.configure()
     try:
         if args.command == 'import-key':
             result = import_key(args.source)
