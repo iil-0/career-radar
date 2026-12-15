@@ -1,0 +1,8 @@
+{
+  "profile_id": "synthetic-demo",
+  "items": [
+    {"title": "Junior Data Engineer", "employer": "Northwind Analytics (fictional)", "category": "job",
+     "canonical_url": "https://northwind.ats.example/postings/abc-991", "listing_id": "abc-991", "employer_req_no": "REQ-2027-017",
+     "status": "open", "eligibility": "eligible", "deadline": "2027-01-31", "dedupe": "new"}
+  ]
+}

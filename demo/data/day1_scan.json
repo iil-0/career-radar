@@ -1,0 +1,64 @@
+{
+  "profile_id": "synthetic-demo",
+  "run_id": "RUN-DEMO-DAY1",
+  "scan_log": {
+    "Run ID": "RUN-DEMO-DAY1",
+    "Agent": "job-listing-research",
+    "Status": "COMPLETE",
+    "Sources checked": 3,
+    "New verified": 2
+  },
+  "items": [
+    {
+      "title": "Junior Data Engineer",
+      "employer": "Northwind Analytics (fictional)",
+      "category": "job",
+      "canonical_url": "https://careers.example.org/jobs/data-eng-17",
+      "status": "open",
+      "eligibility": "eligible",
+      "deadline": "2027-01-31",
+      "location": "Istanbul",
+      "dedupe": "new"
+    },
+    {
+      "title": "Junior Data Engineer",
+      "employer": "Northwind Analytics (fictional)",
+      "category": "job",
+      "canonical_url": "http://WWW.careers.example.org/jobs/data-eng-17/?utm_source=newsletter&utm_medium=email",
+      "status": "open",
+      "eligibility": "eligible",
+      "deadline": "2027-01-31",
+      "location": "Istanbul",
+      "dedupe": "new"
+    },
+    {
+      "title": "Database Operations Intern",
+      "employer": "Contoso Cloud (fictional)",
+      "category": "internship",
+      "canonical_url": "https://jobs.example.net/listing/4410",
+      "listing_id": "4410",
+      "status": "apply now",
+      "eligibility": "unverified",
+      "location": "Ankara / hybrid",
+      "dedupe": "new"
+    },
+    {
+      "title": "Senior Platform Engineer",
+      "employer": "Fabrikam Systems (fictional)",
+      "category": "job",
+      "canonical_url": "https://fabrikam.example.com/careers/901",
+      "status": "open",
+      "eligibility": "not eligible: 7+ years required",
+      "dedupe": "new"
+    },
+    {
+      "title": "Backend Developer",
+      "employer": "Tailspin Labs (fictional)",
+      "category": "job",
+      "canonical_url": "https://tailspin.example.com/jobs/55",
+      "status": "closed",
+      "eligibility": "eligible",
+      "dedupe": "new"
+    }
+  ]
+}
