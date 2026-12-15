@@ -86,11 +86,18 @@ def identity(provider,url,source=None,requisition=None,cohort=None):
 
 
 class Index:
-    def __init__(self): self.keys = {}
+    def __init__(self):
+        self.keys = {}
+        self.editions = set()  # aliases without cohort that have at least one known cohort
     def add(self, item, value):
-        for alias in item.aliases(): self.keys.setdefault(alias,set()).add(value)
+        for alias in item.aliases():
+            self.keys.setdefault(alias,set()).add(value)
+            if alias[-1]: self.editions.add(alias[:-1])
     def find(self, item):
         return {value for alias in item.aliases() for value in self.keys.get(alias,())}
+    def has_edition(self, item):
+        """True if any alias of item is known with a non-empty cohort (O(aliases), not O(index))."""
+        return any(alias[:-1] in self.editions for alias in item.aliases())
 
 
 class AliasStore:
@@ -212,12 +219,12 @@ def plan(source,payload,snapshot,known,alias_store=None):
             if idx.find(no_cohort) or (alias_store is not None and alias_store.find(no_cohort.aliases())):
                 reasons.add('possible existing edition without cohort; verify before assigning an ID')
         elif not ident.cohort and not aliases:
-            bare={a[:-1] for a in ident.aliases()}
-            if any(a[:-1] in bare and a[-1] for a in idx.keys):
+            if idx.has_edition(ident):
                 reasons.add('candidate has no cohort but a known edition exists; verify before assigning an ID')
         if ident.source in historical_ids or ident.requisition in historical_ids: reasons.add('historical external ID (manual reconciliation)')
-        old_ids=(aliases & existing.keys()) | ({ident.id} if ident.id in existing else set())
-        reasons.update(aliases-existing.keys())
+        # Membership tests per alias: `set - dict.keys()` would iterate over every existing row.
+        old_ids={a for a in aliases if a in existing} | ({ident.id} if ident.id in existing else set())
+        reasons.update(a for a in aliases if a not in existing)
         if len(old_ids)>1: reasons.add('identity collides with multiple existing rows')
         if (alias_store is not None and not reasons and len(old_ids)==1 and old_ids <= live_ids
                 and item.get('dedupe') in ('new','in_history','in_applications','previously_reported','ongoing','status_changed')):

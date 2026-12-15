@@ -73,11 +73,24 @@ The core is the Python processing engine in the middle. Research sources and too
 ## Tests
 
 ```bash
-python -m unittest discover -v     # 13 tests; the DPAPI test is skipped outside Windows
+python -m unittest discover -v     # 14 tests; the DPAPI test is skipped outside Windows
 python scripts/verify_examples.py  # offline acceptance of contracts and scoring arithmetic
 ```
 
 Tests cover URL normalization, the Istanbul deadline boundary, cohort-aware identity, in-batch and replay de-duplication, partial-write recovery (opportunity written but match missing), ID stability when a posting changes URL, scan-log replay, legacy-envelope rejection, write scope limits and the offline demo itself. No test contacts Google, Telegram or job boards.
+
+## Performance
+
+`python bench/benchmark.py` generates N unique synthetic listings plus N/5 URL-noise duplicates and times three runs: first ingest, a replay against the written sheet, and the replay with the SQLite alias store. Every run is checked: ingest creates exactly N rows, replays create 0.
+
+| unique listings | ingest before | ingest after | replay before | replay after | replay + SQLite (after) |
+|---:|---:|---:|---:|---:|---:|
+| 1,000 | 0.12 s | 0.05 s | 0.06 s | 0.05 s | 0.87 s |
+| 10,000 | 8.57 s | 0.62 s | 2.49 s | 0.70 s | 7.93 s |
+| 20,000 | 27.49 s | 1.08 s | 8.70 s | 1.39 s | 16.70 s |
+| 100,000 | not run (quadratic) | 6.29 s | not run | 7.33 s | 93.20 s |
+
+Python 3.13, Linux x86_64. Profiling showed two quadratic spots in `plan()`: the "known edition without cohort" check scanned every alias in the index for each listing, and `set - dict.keys()` iterated over every existing row. Both are now constant-time lookups per alias, with a new regression test proving the review decisions are unchanged. The SQLite path is now linear but slower (about 0.9 ms per listing) because each alias binding is its own `BEGIN IMMEDIATE` transaction; batching it is on the [roadmap](ROADMAP.md).
 
 ## Verified / not yet verified
 
@@ -97,6 +110,7 @@ ats.py                 weighted ATS estimate
 career_sheets.py       scoped Google Sheets client with read-back verification
 telegram_delivery.py   one-message private delivery with delivery-key receipts
 demo/                  offline demo and synthetic data
+bench/                 de-duplication benchmark
 skills/                research and writing procedures that produce the JSON handoffs
 contracts/             sheet column and envelope contracts
 examples/              synthetic profile and scheduler example
@@ -112,7 +126,4 @@ Limits: public-source coverage is partial (logins, throttling and dynamic pages 
 
 ## Roadmap
 
-- Benchmark de-duplication on 1k / 10k / 100k synthetic listings and fix the quadratic scan in the no-cohort path of `plan`
-- GitHub Actions CI on Linux and Windows
-- Per-item validation so one malformed listing does not reject a whole batch
-- Structured logging and controlled retries for API errors
+See [ROADMAP.md](ROADMAP.md): per-item validation, CI on Linux and Windows, structured logging, controlled retries, SQLite batching, then PostgreSQL and Docker.

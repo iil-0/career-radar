@@ -93,4 +93,19 @@ class TestData(unittest.TestCase):
         self.assertEqual(a['Opportunities'],[])
         self.assertTrue(a['Review'])
 
+    def test_cohort_editions_are_not_merged_silently(self):
+        edition=JOB | {'cohort':'2027'}
+        seeded=plan('job-listing-research',[edition],{},[])
+        snap={'Opportunities':[list(OP)]+seeded['Opportunities']}
+        bare=plan('job-listing-research',[JOB],snap,[])
+        self.assertEqual(bare['Opportunities'],[])
+        self.assertIn('candidate has no cohort but a known edition exists; verify before assigning an ID',bare['Review'][0]['reason'])
+        seeded=plan('job-listing-research',[JOB],{},[])
+        snap={'Opportunities':[list(OP)]+seeded['Opportunities']}
+        dated=plan('job-listing-research',[edition],snap,[])
+        self.assertEqual(dated['Opportunities'],[])
+        self.assertIn('possible existing edition without cohort; verify before assigning an ID',dated['Review'][0]['reason'])
+        other=plan('job-listing-research',[JOB | {'canonical_url':'https://example.org/jobs/18','listing_id':'18','employer_req_no':'REQ-18'}],snap,[])
+        self.assertEqual(len(other['Opportunities']),1)
+
 if __name__=='__main__': unittest.main()
