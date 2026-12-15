@@ -147,16 +147,30 @@ def payload_items(source,payload):
         return payload['items']
     if source != 'job-listing-research': raise ValueError('Unknown handoff source')
     # Structured job blocks mapped to a JSON array; never guess fields from prose.
-    return [{'identity':{'canonical_url':j['canonical_url'],'source_id':j.get('listing_id'),
-                         'provider_ref':j.get('employer_req_no'),'cohort':j.get('cohort')},
-             'dedupe':j.get('dedupe'),'opportunity':{
-                 'Type':j['category'],'Provider / Company':j['employer'],'Title':j['title'],
-                 'Country / City':j.get('location',''),'Remote country scope':j.get('remote_scope',''),
-                 'Visa sponsorship':j.get('visa_sponsorship',''),'Experience':j.get('experience_required',''),
-                 'Status':j['status'],'Deadline':j.get('deadline',''),'Verified at':j.get('checked_at',''),
-                 'Evidence / notes':'; '.join(filter(None,[j.get('evidence',''),j.get('notes','')])),
-                 'Found by':'job-listing-research'},
-             'match':{'Eligibility':j.get('eligibility','unverified')}} for j in payload]
+    # Each block is converted on its own so one malformed listing cannot reject the batch.
+    if not isinstance(payload, list): raise ValueError('Job handoff must be a JSON array of listings')
+    return [_job_item(j) for j in payload]
+
+
+REQUIRED_JOB_FIELDS = ('canonical_url', 'category', 'employer', 'title', 'status')
+
+
+def _job_item(j):
+    if not isinstance(j, dict):
+        return {'invalid': 'listing is not a JSON object'}
+    missing = [k for k in REQUIRED_JOB_FIELDS if not j.get(k)]
+    if missing:
+        return {'invalid': 'missing required field(s): ' + ', '.join(missing), 'title': j.get('title')}
+    return {'identity':{'canonical_url':j['canonical_url'],'source_id':j.get('listing_id'),
+                        'provider_ref':j.get('employer_req_no'),'cohort':j.get('cohort')},
+            'dedupe':j.get('dedupe'),'opportunity':{
+                'Type':j['category'],'Provider / Company':j['employer'],'Title':j['title'],
+                'Country / City':j.get('location',''),'Remote country scope':j.get('remote_scope',''),
+                'Visa sponsorship':j.get('visa_sponsorship',''),'Experience':j.get('experience_required',''),
+                'Status':j['status'],'Deadline':j.get('deadline',''),'Verified at':j.get('checked_at',''),
+                'Evidence / notes':'; '.join(filter(None,[j.get('evidence',''),j.get('notes','')])),
+                'Found by':'job-listing-research'},
+            'match':{'Eligibility':j.get('eligibility','unverified')}}
 
 
 def score(x):
@@ -202,6 +216,8 @@ def plan(source,payload,snapshot,known,alias_store=None):
     except (ValueError,KeyError,TypeError) as exc:
         out['Review'].append({'reason':str(exc)}); return out
     for item in items:
+        if isinstance(item, dict) and 'invalid' in item:
+            out['Review'].append({'title':item.get('title'),'reason':item['invalid']}); continue
         try:
             op=dict(item['opportunity']); mt=dict(item.get('match') or {}); b=item['identity']
             if mt.get('Profile ID') not in (None,'',PROFILE_ID): raise ValueError('Wrong profile')

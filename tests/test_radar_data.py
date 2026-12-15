@@ -108,4 +108,13 @@ class TestData(unittest.TestCase):
         other=plan('job-listing-research',[JOB | {'canonical_url':'https://example.org/jobs/18','listing_id':'18','employer_req_no':'REQ-18'}],snap,[])
         self.assertEqual(len(other['Opportunities']),1)
 
+    def test_one_malformed_listing_does_not_reject_the_batch(self):
+        broken={k:v for k,v in JOB.items() if k!='canonical_url'} | {'title':'Broken listing'}
+        other=JOB | {'canonical_url':'https://example.org/jobs/18','listing_id':'18','employer_req_no':'REQ-18','title':'Data Engineer'}
+        a=plan('job-listing-research',[JOB,broken,'not an object',other],{},[])
+        self.assertEqual([r[3] for r in a['Opportunities']],['Backend Engineer','Data Engineer'])
+        self.assertEqual(a['Review'][0],{'title':'Broken listing','reason':'missing required field(s): canonical_url'})
+        self.assertEqual(a['Review'][1]['reason'],'listing is not a JSON object')
+        self.assertTrue(plan('job-listing-research',{'profile_id':'synthetic-demo','items':'oops'},{},[])['Review'])
+
 if __name__=='__main__': unittest.main()
