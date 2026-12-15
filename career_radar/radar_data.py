@@ -288,19 +288,33 @@ def live_snapshot():
     return {tab:radar.read(tab,'A1:'+last) for tab,last in RANGES.items()}
 
 
+def summary(result):
+    return {'opportunities': len(result['Opportunities']), 'matches': len(result['Matches']),
+            'scan_logs': len(result['Scan Logs']), 'review': len(result['Review'])}
+
+
 def main():
+    from . import logs
+    logs.configure()
     p=argparse.ArgumentParser(description=__doc__)
     p.add_argument('source',choices=['job-listing-research','education-opportunity-research'])
     p.add_argument('handoff',type=Path); p.add_argument('known',type=Path,help='Current reviewed known-status index (JSON)')
     p.add_argument('--snapshot',type=Path,help='Optional offline fixture; default is live Sheets read')
     a=p.parse_args()
     def load(path): return json.loads(path.read_text(encoding='utf-8-sig'))
-    if a.snapshot:
-        result=plan(a.source,load(a.handoff),load(a.snapshot),load(a.known))
-    else:
-        snapshot=live_snapshot()
-        with AliasStore(Path(__file__).resolve().parents[1] / 'opportunity_aliases.sqlite3') as store:
-            result=plan(a.source,load(a.handoff),snapshot,load(a.known),store)
+    handoff=load(a.handoff)
+    run_id=handoff.get('run_id') if isinstance(handoff,dict) else None
+    items=handoff.get('items',[]) if isinstance(handoff,dict) else handoff
+    logs.event('plan.start',source=a.source,run_id=run_id,input_items=len(items) if isinstance(items,list) else None,
+               snapshot='offline' if a.snapshot else 'live')
+    with logs.timer() as t:
+        if a.snapshot:
+            result=plan(a.source,handoff,load(a.snapshot),load(a.known))
+        else:
+            snapshot=live_snapshot()
+            with AliasStore(Path(__file__).resolve().parents[1] / 'opportunity_aliases.sqlite3') as store:
+                result=plan(a.source,handoff,snapshot,load(a.known),store)
+    logs.event('plan.done',run_id=run_id,duration_ms=t.ms,**summary(result))
     print(json.dumps(result,ensure_ascii=True,allow_nan=False,indent=2))
 
 if __name__=='__main__': main()
