@@ -2,7 +2,7 @@ import sys
 import unittest
 from uuid import uuid4
 
-from career_sheets import (
+from career_radar.career_sheets import (
     BOOK_ID, HEADERS, RadarSheets, ScopeError, protect, unprotect,
 )
 

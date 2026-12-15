@@ -73,7 +73,7 @@ The core is the Python processing engine in the middle. Research sources and too
 ## Tests
 
 ```bash
-python -m unittest discover -v     # 14 tests; the DPAPI test is skipped outside Windows
+python -m unittest discover -v     # 14 tests in tests/; the DPAPI test is skipped outside Windows
 python scripts/verify_examples.py  # offline acceptance of contracts and scoring arithmetic
 ```
 
@@ -105,25 +105,32 @@ Python 3.13, Linux x86_64. Profiling showed two quadratic spots in `plan()`: the
 ## Repository layout
 
 ```text
-radar_data.py          processing engine: normalization, identity, aliases, planning
-ats.py                 weighted ATS estimate
-career_sheets.py       scoped Google Sheets client with read-back verification
-telegram_delivery.py   one-message private delivery with delivery-key receipts
+career_radar/
+  radar_data.py        processing engine: normalization, identity, aliases, planning
+  ats.py               weighted ATS estimate
+  career_sheets.py     scoped Google Sheets client with read-back verification
+  telegram_delivery.py one-message private delivery with delivery-key receipts
+tests/                 unit tests (no network)
 demo/                  offline demo and synthetic data
 bench/                 de-duplication benchmark
+scripts/               offline acceptance check of contracts and scoring
+docs/                  architecture, data contracts, third-party notices
 skills/                research and writing procedures that produce the JSON handoffs
-contracts/             sheet column and envelope contracts
 examples/              synthetic profile and scheduler example
 ```
 
 ## Running against real services (opt-in)
 
-Keep private inputs outside the repository. Export settings from `.env.example` as process environment variables; it is a template, not an automatically loaded file. Give a dedicated Google service account permission on exactly one workbook. On Windows run `python career_sheets.py import-key <external-path>`; the working copy is encrypted with DPAPI CurrentUser. Keep both the original JSON and the encrypted copy out of Git. `python career_sheets.py read "Scan Logs" A1:J1` is read-only; `integration-test` appends one marked test row, re-reads it, updates only its status cell and re-reads again, so use a test workbook.
+Keep private inputs outside the repository. Export settings from `.env.example` as process environment variables; it is a template, not an automatically loaded file. Give a dedicated Google service account permission on exactly one workbook. On Windows run `python -m career_radar.career_sheets import-key <external-path>`; the working copy is encrypted with DPAPI CurrentUser. Keep both the original JSON and the encrypted copy out of Git. `python -m career_radar.career_sheets read "Scan Logs" A1:J1` is read-only; `integration-test` appends one marked test row, re-reads it, updates only its status cell and re-reads again, so use a test workbook.
 
-The Telegram helper requires a dedicated private bot and an exact private chat. `python telegram_delivery.py <delivery-key> < <reviewed-message-file>` sends one real message and writes a local receipt outside the project; an ambiguous receipt must be reconciled before any retry.
+The Telegram helper requires a dedicated private bot and an exact private chat. `python -m career_radar.telegram_delivery <delivery-key> < <reviewed-message-file>` sends one real message and writes a local receipt outside the project; an ambiguous receipt must be reconciled before any retry.
 
-Limits: public-source coverage is partial (logins, throttling and dynamic pages can block verification); no automatic applications; one writer per workbook; a local scheduler runs only while its computer is on. See [Architecture](ARCHITECTURE.md), [data contracts](contracts/README.md), [scoring policy](skills/career-radar/references/job-fit.md), [learning rubric](skills/education-opportunity-research/references/scoring.md) and [notices](THIRD_PARTY_NOTICES.md).
+Limits: public-source coverage is partial (logins, throttling and dynamic pages can block verification); no automatic applications; one writer per workbook; a local scheduler runs only while its computer is on. See [Architecture](docs/ARCHITECTURE.md), [data contracts](docs/contracts.md), [scoring policy](skills/career-radar/references/job-fit.md), [learning rubric](skills/education-opportunity-research/references/scoring.md) and [notices](docs/THIRD_PARTY_NOTICES.md).
 
 ## Roadmap
 
 See [ROADMAP.md](ROADMAP.md): per-item validation, CI on Linux and Windows, structured logging, controlled retries, SQLite batching, then PostgreSQL and Docker.
+
+## License
+
+MIT, see [LICENSE](LICENSE). Adapted skills keep their upstream notices; see [third-party notices](docs/THIRD_PARTY_NOTICES.md).

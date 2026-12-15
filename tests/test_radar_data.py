@@ -1,6 +1,6 @@
 from datetime import datetime, timezone
 import unittest
-from radar_data import canonical_url, days_left, identity, Index, plan, OP, MATCH, ISTANBUL
+from career_radar.radar_data import canonical_url, days_left, identity, Index, plan, OP, MATCH, ISTANBUL
 
 URL = 'https://example.org/jobs/17'
 JOB = {'title':'Backend Engineer', 'employer':'Example', 'category':'job', 'listing_id':'17', 'employer_req_no':'REQ-17', 'canonical_url':URL, 'status':'open', 'eligibility':'eligible', 'deadline':'2027-01-31', 'dedupe':'new'}
@@ -50,7 +50,7 @@ class TestData(unittest.TestCase):
     def test_new_identity_details_keep_existing_id_across_invocations(self):
         from pathlib import Path
         from tempfile import TemporaryDirectory
-        from radar_data import AliasStore
+        from career_radar.radar_data import AliasStore
         original = JOB | {'listing_id':None, 'employer_req_no':None}
         seeded=plan('job-listing-research',[original],{},[])
         old=seeded['Opportunities'][0][0]

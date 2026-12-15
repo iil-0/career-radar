@@ -16,8 +16,8 @@ DATA = Path(__file__).resolve().parent / 'data'
 os.environ['CAREER_RADAR_PROFILE_ID'] = 'synthetic-demo'
 sys.path.insert(0, str(ROOT))
 
-from ats import estimate  # noqa: E402
-from radar_data import LOG, MATCH, OP, AliasStore, days_left, plan  # noqa: E402
+from career_radar.ats import estimate  # noqa: E402
+from career_radar.radar_data import LOG, MATCH, OP, AliasStore, days_left, plan  # noqa: E402
 
 TODAY = datetime(2027, 1, 10, 9, tzinfo=timezone.utc)  # fixed clock: output is reproducible
 

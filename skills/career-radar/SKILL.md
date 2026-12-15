@@ -37,7 +37,7 @@ Apply this preflight on every Career Radar scan, including manual, scheduled, pa
 
 ## Normalize research handoffs before writing
 
-- Use `radar_data.py` to plan, not publish. Refresh the private known-status index and workbook first. Incomplete identities go to manual review.
+- Use `career_radar/radar_data.py` (`python -m career_radar.radar_data`) to plan, not publish. Refresh the private known-status index and workbook first. Incomplete identities go to manual review.
 - Use a deterministic ID from the normalized identity and reconcile aliases (source host/listing ID, employer/requisition ID, canonical URL and cohort) against existing records. Keep cohort in the identity, do not strip locale path segments, reuse the stored ID for known aliases, and review conflicting identities. Use the live planner's local SQLite alias store to retain new identifiers attached to one existing Sheets ID; never overwrite an ID or rebind an alias. A missing cohort that may correspond to a known edition goes to review, not automatic merge or append. Never mark unconfirmed applications Applied or score an unverified conditional voucher as guaranteed. Partial scores stay out of numeric ranking columns. Rerun the planner after a write to confirm it proposes no duplicate rows; use readback before notifying.
 - For any future Routine explicitly set `timezone: Europe/Istanbul`; this is also the coordinator's profile default and the Career Radar workbook timezone. Do not create or activate a Routine without the user's instruction.
 

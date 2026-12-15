@@ -267,7 +267,7 @@ def plan(source,payload,snapshot,known,alias_store=None):
 
 
 def live_snapshot():
-    from career_sheets import RadarSheets, transport
+    from .career_sheets import RadarSheets, transport
     radar=RadarSheets(transport())
     return {tab:radar.read(tab,'A1:'+last) for tab,last in RANGES.items()}
 
@@ -283,7 +283,7 @@ def main():
         result=plan(a.source,load(a.handoff),load(a.snapshot),load(a.known))
     else:
         snapshot=live_snapshot()
-        with AliasStore(Path(__file__).resolve().with_name('opportunity_aliases.sqlite3')) as store:
+        with AliasStore(Path(__file__).resolve().parents[1] / 'opportunity_aliases.sqlite3') as store:
             result=plan(a.source,load(a.handoff),snapshot,load(a.known),store)
     print(json.dumps(result,ensure_ascii=True,allow_nan=False,indent=2))
 

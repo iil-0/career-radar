@@ -25,7 +25,7 @@ ROOT = Path(__file__).resolve().parents[1]
 os.environ['CAREER_RADAR_PROFILE_ID'] = 'synthetic-demo'
 sys.path.insert(0, str(ROOT))
 
-from radar_data import MATCH, OP, AliasStore, plan  # noqa: E402
+from career_radar.radar_data import MATCH, OP, AliasStore, plan  # noqa: E402
 
 
 def listings(n, seed=17):

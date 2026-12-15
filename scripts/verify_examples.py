@@ -9,8 +9,8 @@ import sys
 root = Path(__file__).resolve().parents[1]
 os.environ["CAREER_RADAR_PROFILE_ID"] = "synthetic-demo"
 sys.path.insert(0, str(root))
-from ats import estimate
-from radar_data import MATCH, OP, days_left, identity, plan
+from career_radar.ats import estimate
+from career_radar.radar_data import MATCH, OP, days_left, identity, plan
 
 
 def require(test, message):
